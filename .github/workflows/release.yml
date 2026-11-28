@@ -32,6 +32,11 @@ jobs:
       - name: Verify version matches plugin source
         run: python scripts/verify_release.py --version "$VERSION"
 
+      - name: Install system libraries for Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1
+
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
