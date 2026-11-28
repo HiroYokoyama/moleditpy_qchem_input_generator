@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "moleditpy-qchem-input-generator"
+version = "0.1.0"
+description = "Q-Chem input generator plugin for MoleditPy"
+readme = "README.md"
+license = { text = "LGPL-3.0-or-later" }
+requires-python = ">=3.9,<3.15"
+authors = [{ name = "HiroYokoyama" }]
+dependencies = ["PySide6-Essentials", "rdkit"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["qchem_input_generator"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
