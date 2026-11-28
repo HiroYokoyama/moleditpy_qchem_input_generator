@@ -36,7 +36,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          pip install pytest "PySide6-Essentials<6.12"
+          pip install pytest rdkit "PySide6-Essentials<6.12"
           python -m pytest tests/ -q
 
       - name: Create and push tag
