@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Q-Chem Input Generator plugin."""
 
 PLUGIN_NAME = "Q-Chem Input Generator"
-PLUGIN_VERSION = "0.1.0"
+PLUGIN_VERSION = "0.1.1"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Generates input files for Q-Chem quantum chemistry calculations."
@@ -9,7 +9,7 @@ PLUGIN_DESCRIPTION = (
 PLUGIN_CATEGORY = "Export"
 PLUGIN_TAGS = ["DFT", "Generator"]
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
-PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9, <3.15"
+PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9"
 PLUGIN_DEPENDENCIES = ["rdkit", "PySide6-Essentials"]
 PLUGIN_LICENSE = "LGPL-3.0-or-later"
 
