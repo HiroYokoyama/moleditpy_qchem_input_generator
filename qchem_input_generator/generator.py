@@ -230,6 +230,22 @@ _DEF2_ECP_ELEMENTS = frozenset(_ELEMENTS[_ELEMENTS.index("Rb"):_ELEMENTS.index("
 _LANL2DZ_ECP_ELEMENTS = frozenset(_ELEMENTS[_ELEMENTS.index("Na"):])
 
 
+def is_ghost_label(label):
+    """True for the XYZ Editor's ghost labels: ``H:``, ``H-Bq``, ``Bq``."""
+    label = str(label).strip().upper()
+    return label == "BQ" or label.endswith((":", "-BQ"))
+
+
+def refuse_ghosts(symbols):
+    """Raise ValueError when *symbols* has a ghost atom, which is not written."""
+    ghosts = [str(symbol) for symbol in symbols if is_ghost_label(symbol)]
+    if ghosts:
+        raise ValueError(
+            f"The molecule has {len(ghosts)} ghost atom(s) ({ghosts[0]}), which this "
+            "plugin cannot write. Remove them in the XYZ Editor."
+        )
+
+
 def matching_ecp(basis, symbols):
     """Return (ECP value, elements that need it) for a basis label.
 
@@ -452,6 +468,7 @@ def _validate(settings, atoms):
         raise ValueError("at least one atom is required")
     for atom in atoms:
         symbol = atom[0]
+        refuse_ghosts([symbol])
         if not _ELEMENT_RE.match(str(symbol)):
             raise ValueError(f"invalid element symbol: {symbol!r}")
     _check_electron_count(settings, atoms)

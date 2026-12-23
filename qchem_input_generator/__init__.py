@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Q-Chem Input Generator plugin."""
 
 PLUGIN_NAME = "Q-Chem Input Generator"
-PLUGIN_VERSION = "0.1.3"
+PLUGIN_VERSION = "0.1.4"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Generates input files for Q-Chem quantum chemistry calculations."
