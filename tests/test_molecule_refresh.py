@@ -37,16 +37,27 @@ class FakeContext:
         return self.windows[plugin.WINDOW_ID]
 
 
-@pytest.fixture
-def context(monkeypatch):
+@pytest.fixture(scope="module")
+def app():
+    # One application for all tests: dropping it between tests while windows
+    # still exist can crash Python when it exits.
     app = QApplication.instance() or QApplication([])
+    yield app
+    app.processEvents()
+
+
+@pytest.fixture
+def context(app, monkeypatch):
     ctx = FakeContext()
     monkeypatch.setattr(plugin, "_context", None)
     plugin.initialize(ctx)
     ctx.current_molecule = _embedded("O")
     ctx.open()
     yield ctx
-    ctx.dialog().close()
+    dialog = ctx.windows.pop(plugin.WINDOW_ID)
+    dialog.close()
+    dialog.deleteLater()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()
 
 
