@@ -314,9 +314,9 @@ HCL = [("H", 0.0, 0.0, 0.0), ("Cl", 0.0, 0.0, 1.275)]
         ("def2-SVP", [("Rn", 0.0, 0.0, 0.0)], "def2-ecp"),
         ("def2-SVP", [("Kr", 0.0, 0.0, 0.0)], None),
         ("def2-SVP", HCL, None),
-        ("LANL2DZ", HI, "LANL2DZ"),
-        ("LANL2DZ", HCL, "LANL2DZ"),
-        ("LANL2DZ", [("Na", 0.0, 0.0, 0.0)], "LANL2DZ"),
+        ("LANL2DZ", HI, "fit-LANL2DZ"),
+        ("LANL2DZ", HCL, "fit-LANL2DZ"),
+        ("LANL2DZ", [("Na", 0.0, 0.0, 0.0)], "fit-LANL2DZ"),
         ("LANL2DZ", WATER, None),
         ("cc-pVDZ", HCL, None),
         ("STO-3G", HI, None),
@@ -335,6 +335,9 @@ def test_ecp_none_refused_where_the_basis_needs_one():
 
 
 def test_chosen_ecp_is_not_replaced():
+    # Q-Chem 5.0 and older know the LANL2DZ ECP only without "fit-".
+    text = generate_input(QChemSettings(basis="LANL2DZ", ecp="LANL2DZ"), HI)
+    assert "   ECP LANL2DZ\n" in text and "fit-" not in text
     text = generate_input(QChemSettings(basis="def2-SVP", ecp="SRSC"), HI)
     assert "   ECP SRSC\n" in text and "def2-ecp" not in text
     for ecp in ("auto", "none"):

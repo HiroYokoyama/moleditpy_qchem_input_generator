@@ -45,9 +45,12 @@ def _open_dialog(mw):
             try:
                 # Closing only hides the window. Its settings are kept, but
                 # it must not come back with the molecule it was closed with.
-                if not existing.isVisible():
+                reopened = not existing.isVisible()
+                if reopened:
                     existing.filename = filename
-                    existing.follow_molecule(reopened=True)
+                # An open window may be active already, so raising it is no
+                # event that would make it look at the molecule.
+                existing.follow_molecule(reopened=reopened)
                 existing.show()
                 existing.raise_()
                 existing.activateWindow()

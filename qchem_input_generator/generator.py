@@ -138,9 +138,12 @@ DISPERSIONS = {
 #: (``ecp_text``) together with BASIS GEN. "auto" emits the ECP that
 #: belongs to the basis set, and only when an element needs it (see
 #: :func:`matching_ecp`): Q-Chem's own default is no ECP at all.
+#: The ECP that goes with BASIS LANL2DZ is called LANL2DZ in the manuals up
+#: to 5.0 and fit-LANL2DZ in the manuals from 5.1 on.
 ECPS = (
     "auto",
     "none",
+    "fit-LANL2DZ",
     "LANL2DZ",
     "HWMB",
     "SBKJC",
@@ -231,7 +234,7 @@ def matching_ecp(basis, symbols):
     if basis.startswith("def2-"):
         ecp, covered = "def2-ecp", _DEF2_ECP_ELEMENTS
     elif basis == "LANL2DZ":
-        ecp, covered = "LANL2DZ", _LANL2DZ_ECP_ELEMENTS
+        ecp, covered = "fit-LANL2DZ", _LANL2DZ_ECP_ELEMENTS
     else:
         return "none", []
     needed = sorted({str(symbol).capitalize() for symbol in symbols} & covered)

@@ -23,8 +23,8 @@ with a live preview of the complete input before you save.
   6-311G(d,p), def2-SVP, def2-TZVP, cc-pVDZ/VTZ/VQZ, aug-cc-pVDZ/VTZ/VQZ,
   LANL2DZ, Jensen pcseg-1/pcseg-2/pcSseg-2, and user-defined `GEN`
   (with a `$basis` block)
-- **ECPs** — LANL2DZ, HWMB, SBKJC, CRENBS, CRENBL, SRLC, SRSC, LACVP,
-  def2-ecp, and user-defined `GEN` (with an `$ecp` block). The default
+- **ECPs** — fit-LANL2DZ (LANL2DZ for Q-Chem 5.0 and older), HWMB,
+  SBKJC, CRENBS, CRENBL, SRLC, SRSC, LACVP, def2-ecp, and user-defined `GEN` (with an `$ecp` block). The default
   `auto` writes the matching ECP when a def2 basis (Rb to Rn) or LANL2DZ
   (Na and heavier) needs one
 - **SCF controls** — `MAX_SCF_CYCLES`, `SCF_CONVERGENCE`, `THRESH`

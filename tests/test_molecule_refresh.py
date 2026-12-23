@@ -113,6 +113,14 @@ def test_open_window_follows_an_edit(context):
     assert dialog.molecule_note.isHidden()
 
 
+def test_choosing_the_menu_item_again_updates_an_open_window(context):
+    dialog = context.dialog()
+    context.current_molecule = _embedded("[NH4+]")
+    context.open()
+    assert context.dialog() is dialog
+    assert _molecule_block(dialog) == AMMONIUM
+
+
 def test_open_window_keeps_typed_charge_and_says_so(context):
     dialog = context.dialog()
     dialog.charge_spin.setValue(1)
