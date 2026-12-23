@@ -37,6 +37,7 @@ from . import PLUGIN_NAME
 from .generator import (
     BASES,
     DISPERSIONS,
+    EE_METHODS,
     ECPS,
     JOBTYPES,
     METHODS,
@@ -45,7 +46,15 @@ from .generator import (
     SMD_SOLVENTS,
     QChemSettings,
     generate_input,
+    job_notes,
 )
+
+#: Labels of the frozen core box. Q-Chem 5.0 and later freeze the core when
+#: N_FROZEN_CORE is not given.
+FROZEN_CORE_DEFAULT = "Q-Chem default (core frozen since 5.0)"
+FROZEN_CORE_FC = "Freeze all core orbitals (fc)"
+FROZEN_CORE_NONE = "All electrons correlated (0)"
+FROZEN_CORE_COUNT = "Number of orbitals"
 
 logger = logging.getLogger(__name__)
 
@@ -176,6 +185,11 @@ class QChemInputDialog(QDialog):
         self.preview_edit.setReadOnly(True)
         self.preview_edit.setFont(QFont("Courier New", 9))
         preview_layout.addWidget(self.preview_edit)
+        self.job_note = QLabel("")
+        self.job_note.setWordWrap(True)
+        self.job_note.setStyleSheet("color: #b35900;")
+        self.job_note.hide()
+        preview_layout.addWidget(self.job_note)
         layout.addWidget(preview_group, 1)
 
         btn_layout = QHBoxLayout()
@@ -251,14 +265,21 @@ class QChemInputDialog(QDialog):
         self.aux_basis_combo = QComboBox()
         self.aux_basis_combo.addItems(["auto", "none"])
         form.addRow("RI-MP2 AUX_BASIS:", self.aux_basis_combo)
-        self.frozen_fc_check = QCheckBox("Freeze all core orbitals (N_FROZEN_CORE fc)")
-        form.addRow("", self.frozen_fc_check)
-        self.frozen_count_spin = _spin(0, 100, 0, "off")
+        self.frozen_core_combo = QComboBox()
+        self.frozen_core_combo.addItems(
+            [FROZEN_CORE_DEFAULT, FROZEN_CORE_FC, FROZEN_CORE_NONE, FROZEN_CORE_COUNT]
+        )
+        form.addRow("Frozen core (N_FROZEN_CORE):", self.frozen_core_combo)
+        self.frozen_count_spin = _spin(1, 100, 1)
+        self.frozen_count_spin.setEnabled(False)
         form.addRow("Frozen core count:", self.frozen_count_spin)
         self.ee_singlets_spin = _spin(0, 50, 0, "off")
         form.addRow("EE_SINGLETS (EOM-CCSD/ADC(2)):", self.ee_singlets_spin)
         self.ee_triplets_spin = _spin(0, 50, 0, "off")
         form.addRow("EE_TRIPLETS (EOM-CCSD/ADC(2)):", self.ee_triplets_spin)
+        self.ee_states_spin = _spin(0, 50, 0, "off")
+        self.ee_states_spin.setEnabled(False)
+        form.addRow("EE_STATES (open shell):", self.ee_states_spin)
         layout.addWidget(corr_group)
 
         ecp_group = QGroupBox("Effective Core Potentials")
@@ -302,6 +323,15 @@ class QChemInputDialog(QDialog):
         self.dielectric_spin.setDecimals(2)
         self.dielectric_spin.setValue(78.39)
         form.addRow("PCM dielectric:", self.dielectric_spin)
+        self.optical_dielectric_spin = QDoubleSpinBox()
+        self.optical_dielectric_spin.setRange(1.0, 200.0)
+        self.optical_dielectric_spin.setDecimals(4)
+        self.optical_dielectric_spin.setValue(1.78)
+        self.optical_dielectric_spin.setToolTip(
+            "Square of the refractive index, 1.78 for water. Written with TDDFT "
+            "roots only: vertical excitation energies in PCM depend on it."
+        )
+        form.addRow("PCM optical dielectric (TDDFT):", self.optical_dielectric_spin)
         self.smd_solvent_combo = QComboBox()
         self.smd_solvent_combo.addItems(list(SMD_SOLVENTS))
         form.addRow("SMD solvent:", self.smd_solvent_combo)
@@ -434,6 +464,7 @@ class QChemInputDialog(QDialog):
             self.pcm_theory_combo,
             self.smd_solvent_combo,
             self.pop_mulliken_combo,
+            self.frozen_core_combo,
         ):
             combo.currentIndexChanged.connect(self.update_preview)
         for spin in (
@@ -446,14 +477,15 @@ class QChemInputDialog(QDialog):
             self.frozen_count_spin,
             self.ee_singlets_spin,
             self.ee_triplets_spin,
+            self.ee_states_spin,
             self.print_orbitals_spin,
         ):
             spin.valueChanged.connect(self.update_preview)
         self.dielectric_spin.valueChanged.connect(self.update_preview)
+        self.optical_dielectric_spin.valueChanged.connect(self.update_preview)
         for check in (
             self.unrestricted_check,
             self.rpa_check,
-            self.frozen_fc_check,
             self.molden_check,
         ):
             check.toggled.connect(self.update_preview)
@@ -465,9 +497,23 @@ class QChemInputDialog(QDialog):
         self.ecp_text_edit.textChanged.connect(self.update_preview)
 
     def current_settings(self):
+        method = self.method_combo.currentText()
+        frozen_core = self.frozen_core_combo.currentText()
+        # States typed for one kind of shell are not carried to the other.
+        open_shell = self.multiplicity_spin.value() > 1
+        singlets, triplets, states = (
+            self.ee_singlets_spin.value(),
+            self.ee_triplets_spin.value(),
+            self.ee_states_spin.value(),
+        )
+        if method in EE_METHODS:
+            if open_shell:
+                singlets = triplets = 0
+            else:
+                states = 0
         return QChemSettings(
             jobtype=self.jobtype_combo.currentText(),
-            method=self.method_combo.currentText(),
+            method=method,
             basis=self.basis_combo.currentText(),
             charge=self.charge_spin.value(),
             multiplicity=self.multiplicity_spin.value(),
@@ -475,6 +521,7 @@ class QChemInputDialog(QDialog):
             dispersion=self.dispersion_combo.currentText(),
             solvent=self.solvent_combo.currentText(),
             pcm_dielectric=self.dielectric_spin.value(),
+            pcm_optical_dielectric=self.optical_dielectric_spin.value(),
             pcm_theory=self.pcm_theory_combo.currentText(),
             smd_solvent=self.smd_solvent_combo.currentText(),
             tddft_nroots=self.tddft_spin.value(),
@@ -483,10 +530,14 @@ class QChemInputDialog(QDialog):
             scf_convergence=self.scf_convergence_spin.value(),
             thresh=self.thresh_spin.value(),
             aux_basis=self.aux_basis_combo.currentText(),
-            frozen_core_fc=self.frozen_fc_check.isChecked(),
-            frozen_core_count=self.frozen_count_spin.value(),
-            ee_singlets=self.ee_singlets_spin.value(),
-            ee_triplets=self.ee_triplets_spin.value(),
+            frozen_core_fc=frozen_core == FROZEN_CORE_FC,
+            frozen_core_count=(
+                self.frozen_count_spin.value() if frozen_core == FROZEN_CORE_COUNT else 0
+            ),
+            all_electron=frozen_core == FROZEN_CORE_NONE,
+            ee_singlets=singlets,
+            ee_triplets=triplets,
+            ee_states=states,
             ecp=self.ecp_combo.currentText(),
             ecp_text=self.ecp_text_edit.toPlainText(),
             basis_text=self.basis_text_edit.toPlainText(),
@@ -501,6 +552,16 @@ class QChemInputDialog(QDialog):
 
     def update_preview(self):
         self._generation_error = None
+        self.frozen_count_spin.setEnabled(
+            self.frozen_core_combo.currentText() == FROZEN_CORE_COUNT
+        )
+        open_shell = self.multiplicity_spin.value() > 1
+        self.ee_singlets_spin.setEnabled(not open_shell)
+        self.ee_triplets_spin.setEnabled(not open_shell)
+        self.ee_states_spin.setEnabled(open_shell)
+        notes = "\n".join(job_notes(self.current_settings()))
+        self.job_note.setText(notes)
+        self.job_note.setVisible(bool(notes))
         try:
             self.preview_edit.setPlainText(self.build_input())
         except ValueError as exc:
