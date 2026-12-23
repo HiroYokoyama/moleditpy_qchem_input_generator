@@ -5,6 +5,7 @@ import pytest
 from qchem_input_generator.generator import (
     QChemSettings,
     generate_input,
+    job_notes,
     settings_from_dict,
 )
 
@@ -270,9 +271,20 @@ def test_frozen_core_fc_and_count():
     assert "   N_FROZEN_CORE 2\n" in text
 
 
+def test_all_electron_correlation_is_written():
+    # Q-Chem 5.0 and later freeze the core when N_FROZEN_CORE is missing.
+    text = generate_input(QChemSettings(method="MP2", all_electron=True), WATER)
+    assert "   N_FROZEN_CORE 0\n" in text
+    assert "N_FROZEN_CORE" not in generate_input(QChemSettings(method="MP2"), WATER)
+    for extra in ({"frozen_core_fc": True}, {"frozen_core_count": 1}):
+        with pytest.raises(ValueError, match="exclude each other"):
+            generate_input(QChemSettings(method="MP2", all_electron=True, **extra), WATER)
+
+
 def test_frozen_core_rejected_for_dft():
-    with pytest.raises(ValueError, match="frozen core"):
-        generate_input(QChemSettings(method="B3LYP", frozen_core_fc=True), WATER)
+    for extra in ({"frozen_core_fc": True}, {"all_electron": True}):
+        with pytest.raises(ValueError, match="frozen core"):
+            generate_input(QChemSettings(method="B3LYP", **extra), WATER)
 
 
 def test_eom_ccsd_ee_block():
@@ -286,6 +298,21 @@ def test_eom_ccsd_ee_block():
 def test_eom_ccsd_requires_states():
     with pytest.raises(ValueError, match="ee_singlets"):
         generate_input(QChemSettings(method="EOM-CCSD"), WATER)
+
+
+@pytest.mark.parametrize("method", ["EOM-CCSD", "ADC(2)"])
+def test_open_shell_states_use_ee_states(method):
+    text = generate_input(
+        QChemSettings(method=method, multiplicity=2, ee_states=4), METHYL
+    )
+    assert "   EE_STATES 4\n" in text
+    assert "EE_SINGLETS" not in text and "EE_TRIPLETS" not in text
+    with pytest.raises(ValueError, match="only for closed shells"):
+        generate_input(QChemSettings(method=method, multiplicity=2, ee_singlets=4), METHYL)
+    with pytest.raises(ValueError, match="needs ee_states"):
+        generate_input(QChemSettings(method=method, multiplicity=2), METHYL)
+    with pytest.raises(ValueError, match="is for open shells"):
+        generate_input(QChemSettings(method=method, ee_states=4), WATER)
 
 
 def test_ee_rejected_for_plain_ccsd():
@@ -323,7 +350,8 @@ HCL = [("H", 0.0, 0.0, 0.0), ("Cl", 0.0, 0.0, 1.275)]
     ],
 )
 def test_ecp_follows_the_basis(basis, atoms, ecp):
-    text = generate_input(QChemSettings(basis=basis), atoms)
+    odd = atoms[0][0] in ("Rb", "Na")
+    text = generate_input(QChemSettings(basis=basis, multiplicity=2 if odd else 1), atoms)
     lines = [line for line in text.splitlines() if line.split()[:1] == ["ECP"]]
     assert lines == ([f"   ECP {ecp}"] if ecp else [])
 
@@ -377,6 +405,36 @@ def test_pcm_iefpcm_theory():
     assert "   Theory IEFPCM\n" in text
 
 
+def test_optical_dielectric_is_written_with_tddft_in_pcm():
+    settings = QChemSettings(
+        solvent="pcm", pcm_dielectric=2.38, pcm_optical_dielectric=2.24, tddft_nroots=3
+    )
+    text = generate_input(settings, WATER)
+    assert text.endswith(
+        "$solvent\n   Dielectric 2.38\n   OpticalDielectric 2.24\n$end\n"
+    )
+    settings.tddft_nroots = 0
+    assert "OpticalDielectric" not in generate_input(settings, WATER)
+    settings.pcm_optical_dielectric = 0.5
+    with pytest.raises(ValueError, match="pcm_optical_dielectric"):
+        generate_input(settings, WATER)
+
+
+def test_ts_search_without_a_hessian_has_a_note():
+    assert "GEOM_OPT_HESSIAN" in job_notes(QChemSettings(jobtype="TS"))[0]
+    assert job_notes(QChemSettings(jobtype="OPT")) == []
+    with_hessian = QChemSettings(jobtype="TS", extra_rem={"geom_opt_hessian": "READ"})
+    assert job_notes(with_hessian) == []
+
+
+@pytest.mark.parametrize("charge,multiplicity", [(0, 2), (1, 1), (0, 12), (11, 1)])
+def test_impossible_charge_and_multiplicity_refused(charge, multiplicity):
+    with pytest.raises(ValueError, match="electrons"):
+        generate_input(QChemSettings(charge=charge, multiplicity=multiplicity), WATER)
+    generate_input(QChemSettings(charge=1, multiplicity=2), WATER)
+    generate_input(QChemSettings(charge=0, multiplicity=3), WATER)
+
+
 def test_smd_solvent_names():
     settings = QChemSettings(solvent="smd", smd_solvent="dimethyl sulfoxide")
     text = generate_input(settings, WATER)
@@ -412,7 +470,7 @@ def test_population_off_by_default():
 
 
 def test_builtin_dispersion_functionals_reject_dft_d():
-    for method in ("wB97X-D3", "B97-D"):
+    for method in ("wB97X-D3", "B97-D", "wB97X-V", "B97M-V"):
         with pytest.raises(ValueError, match="dispersion"):
             generate_input(QChemSettings(method=method, dispersion="D3"), WATER)
 

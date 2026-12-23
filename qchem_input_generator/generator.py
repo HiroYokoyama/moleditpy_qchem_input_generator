@@ -23,6 +23,7 @@ __all__ = [
     "SMD_SOLVENTS",
     "QChemSettings",
     "generate_input",
+    "job_notes",
     "settings_from_dict",
     "smd_solvent_keyword",
 ]
@@ -80,12 +81,15 @@ METHODS = {
 #: these, and the CIS/TDDFT variables do not.
 CORRELATED_METHODS = ("MP2", "RIMP2", "CCSD", "CCSD(T)", "EOM-CCSD", "ADC(2)")
 
-#: Methods that take EE_SINGLETS / EE_TRIPLETS state counts.
+#: Methods that take EE_SINGLETS / EE_TRIPLETS state counts (closed shells)
+#: or EE_STATES (open shells).
 EE_METHODS = ("EOM-CCSD", "ADC(2)")
 
 #: Functionals that already contain a dispersion correction; combining
 #: them with DFT_D would double-count it.
-BUILTIN_DISPERSION_METHODS = ("wB97X-D", "wB97X-D3", "B97-D", "B97-D3(0)")
+BUILTIN_DISPERSION_METHODS = (
+    "wB97X-D", "wB97X-D3", "wB97X-V", "B97M-V", "B97-D", "B97-D3(0)",
+)
 
 #: UI label -> BASIS value, as spelled in the manual (Chapter 7/8).
 #: Note: the bare strings "6-31G(d)" and "6-31+G(d)" do not appear
@@ -270,6 +274,7 @@ class QChemSettings:
     dispersion: str = "None"
     solvent: str = "none"
     pcm_dielectric: float = 78.39
+    pcm_optical_dielectric: float = 1.78  # written with TDDFT in PCM only
     pcm_theory: str = "CPCM"
     smd_solvent: str = "water"
     tddft_nroots: int = 0
@@ -283,8 +288,10 @@ class QChemSettings:
     aux_basis: str = "auto"  # RI-MP2 only: "auto" (verified name) or "none"
     frozen_core_fc: bool = False  # N_FROZEN_CORE fc (freeze all core orbitals)
     frozen_core_count: int = 0  # N_FROZEN_CORE <n> when > 0 (and not fc)
-    ee_singlets: int = 0  # EE_SINGLETS for EOM-CCSD / ADC(2)
-    ee_triplets: int = 0  # EE_TRIPLETS for EOM-CCSD / ADC(2)
+    all_electron: bool = False  # N_FROZEN_CORE 0; Q-Chem >= 5.0 freezes the core itself
+    ee_singlets: int = 0  # EE_SINGLETS for EOM-CCSD / ADC(2), closed shell
+    ee_triplets: int = 0  # EE_TRIPLETS for EOM-CCSD / ADC(2), closed shell
+    ee_states: int = 0  # EE_STATES for EOM-CCSD / ADC(2), open shell
     ecp: str = "auto"  # "auto" = the ECP of the basis, where an element needs it
     ecp_text: str = ""  # $ecp block contents, required when ecp == "GEN"
     basis_text: str = ""  # $basis block contents, required when basis == "GEN"
@@ -301,6 +308,38 @@ def settings_from_dict(data):
     if unknown:
         raise ValueError(f"Unknown Q-Chem setting(s): {sorted(unknown)}")
     return QChemSettings(**data)
+
+
+def job_notes(settings):
+    """Return remarks on a valid input that the user should read."""
+    notes = []
+    if settings.jobtype == "TS" and not any(
+        str(key).upper() == "GEOM_OPT_HESSIAN" for key in settings.extra_rem
+    ):
+        notes.append(
+            "Transition state search: this input reads no Hessian, and many Q-Chem "
+            "versions then start from an approximate one and can miss the saddle "
+            "point. Run a FREQ job on this structure first and add GEOM_OPT_HESSIAN "
+            "READ to the TS job."
+        )
+    return notes
+
+
+def _check_electron_count(settings, atoms):
+    """Refuse a multiplicity that the number of electrons does not allow."""
+    try:
+        nuclear = sum(_ELEMENTS.index(atom[0].capitalize()) + 1 for atom in atoms)
+    except ValueError:  # an element that is not in the table
+        return
+    electrons = nuclear - settings.charge
+    unpaired = settings.multiplicity - 1
+    if electrons < 0:
+        raise ValueError(f"charge {settings.charge} removes more electrons than there are")
+    if unpaired > electrons or (electrons - unpaired) % 2:
+        raise ValueError(
+            f"multiplicity {settings.multiplicity} is not possible with {electrons} "
+            f"electrons (charge {settings.charge})"
+        )
 
 
 def _validate(settings, atoms):
@@ -329,6 +368,8 @@ def _validate(settings, atoms):
         raise ValueError("DFT_D dispersion applies to DFT methods only")
     if settings.solvent == "pcm" and not settings.pcm_dielectric > 0:
         raise ValueError("pcm_dielectric must be positive")
+    if settings.solvent == "pcm" and not settings.pcm_optical_dielectric >= 1:
+        raise ValueError("pcm_optical_dielectric must be at least 1")
     if settings.pcm_theory not in PCM_THEORIES:
         raise ValueError(
             f"pcm_theory must be one of {PCM_THEORIES}, got {settings.pcm_theory!r}"
@@ -358,22 +399,40 @@ def _validate(settings, atoms):
                 f"no verified rimp2 auxiliary basis for basis {settings.basis!r}; "
                 f"verified pairs: {sorted(RIMP2_AUX_BASES)} (or set aux_basis='none')"
             )
-    if (settings.frozen_core_fc or settings.frozen_core_count > 0) and (
+    if (
+        settings.frozen_core_fc or settings.frozen_core_count > 0 or settings.all_electron
+    ) and (
         settings.method not in CORRELATED_METHODS
     ):
         raise ValueError("frozen core (N_FROZEN_CORE) requires a correlated method")
     if settings.frozen_core_count < 0:
         raise ValueError("frozen_core_count must be >= 0")
-    if settings.ee_singlets < 0 or settings.ee_triplets < 0:
-        raise ValueError("ee_singlets / ee_triplets must be >= 0")
-    if (settings.ee_singlets > 0 or settings.ee_triplets > 0) and (
+    if settings.all_electron and (settings.frozen_core_fc or settings.frozen_core_count > 0):
+        raise ValueError("all_electron and a frozen core exclude each other")
+    if min(settings.ee_singlets, settings.ee_triplets, settings.ee_states) < 0:
+        raise ValueError("ee_singlets / ee_triplets / ee_states must be >= 0")
+    closed_shell_states = settings.ee_singlets > 0 or settings.ee_triplets > 0
+    if (closed_shell_states or settings.ee_states > 0) and (
         settings.method not in EE_METHODS
     ):
-        raise ValueError("EE_SINGLETS / EE_TRIPLETS require EOM-CCSD or ADC(2)")
-    if settings.method in EE_METHODS and settings.ee_singlets == 0 and settings.ee_triplets == 0:
-        raise ValueError(
-            f"{settings.method} needs at least one of ee_singlets / ee_triplets > 0"
-        )
+        raise ValueError("EE_SINGLETS / EE_TRIPLETS / EE_STATES require EOM-CCSD or ADC(2)")
+    if settings.method in EE_METHODS and settings.multiplicity > 1:
+        if closed_shell_states:
+            raise ValueError(
+                "ee_singlets / ee_triplets (EE_SINGLETS / EE_TRIPLETS) are valid only for "
+                "closed shells: give the number of states as ee_states (EE_STATES)"
+            )
+        if settings.ee_states == 0:
+            raise ValueError(f"{settings.method} for an open shell needs ee_states > 0")
+    elif settings.method in EE_METHODS:
+        if settings.ee_states > 0:
+            raise ValueError(
+                "ee_states is for open shells: use ee_singlets / ee_triplets instead"
+            )
+        if not closed_shell_states:
+            raise ValueError(
+                f"{settings.method} needs at least one of ee_singlets / ee_triplets > 0"
+            )
     if settings.ecp not in ECPS:
         raise ValueError(f"ecp must be one of {ECPS}, got {settings.ecp!r}")
     if settings.ecp == "GEN" and not settings.ecp_text.strip():
@@ -395,6 +454,7 @@ def _validate(settings, atoms):
         symbol = atom[0]
         if not _ELEMENT_RE.match(str(symbol)):
             raise ValueError(f"invalid element symbol: {symbol!r}")
+    _check_electron_count(settings, atoms)
     if settings.ecp == "none" and not _has_extra_ecp(settings):
         ecp, needed = matching_ecp(settings.basis, [atom[0] for atom in atoms])
         if needed:
@@ -445,6 +505,8 @@ def generate_input(settings, atoms):
         rem.append(("N_FROZEN_CORE", "fc"))
     elif settings.frozen_core_count > 0:
         rem.append(("N_FROZEN_CORE", str(settings.frozen_core_count)))
+    elif settings.all_electron:
+        rem.append(("N_FROZEN_CORE", "0"))
     if settings.unrestricted:
         rem.append(("UNRESTRICTED", "true"))
     dft_d = DISPERSIONS[settings.dispersion]
@@ -470,6 +532,8 @@ def generate_input(settings, atoms):
         rem.append(("EE_SINGLETS", str(settings.ee_singlets)))
     if settings.ee_triplets > 0:
         rem.append(("EE_TRIPLETS", str(settings.ee_triplets)))
+    if settings.ee_states > 0:
+        rem.append(("EE_STATES", str(settings.ee_states)))
     pop_mulliken = POP_MULLIKEN_CHOICES[settings.pop_mulliken]
     if pop_mulliken is not None:
         rem.append(("POP_MULLIKEN", pop_mulliken))
@@ -501,8 +565,10 @@ def generate_input(settings, atoms):
             "",
             "$solvent",
             f"   Dielectric {dielectric}",
-            "$end",
         ]
+        if settings.tddft_nroots > 0:
+            lines.append(f"   OpticalDielectric {settings.pcm_optical_dielectric:g}")
+        lines.append("$end")
     elif settings.solvent == "smd":
         lines += ["", "$smx", f"   solvent {smd_solvent_keyword(settings.smd_solvent)}", "$end"]
 

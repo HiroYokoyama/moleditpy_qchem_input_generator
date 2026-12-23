@@ -20,6 +20,10 @@ class FakeContext:
     def __init__(self):
         self.windows = {}
         self.current_molecule = None
+        self.current_file = None
+
+    def get_current_file(self):
+        return self.current_file
 
     def add_export_action(self, label, callback):
         self.open = callback
@@ -136,9 +140,9 @@ def test_open_window_keeps_typed_charge_and_says_so(context):
     dialog = context.dialog()
     dialog.charge_spin.setValue(1)
     dialog.multiplicity_spin.setValue(2)
-    context.current_molecule = _embedded("[NH4+]")
+    context.current_molecule = _embedded("N")
     _activate(dialog)
-    assert _molecule_block(dialog) == ("1 2", AMMONIUM[1])
+    assert _molecule_block(dialog) == ("1 2", ["N", "H", "H", "H"])
     assert "check them" in dialog.molecule_note.text()
     _activate(dialog)
     assert not dialog.molecule_note.isHidden()  # stays until it is dealt with
@@ -187,3 +191,53 @@ def test_heavy_element_gets_its_ecp_in_the_dialog(context):
     context.current_molecule = _embedded("CI")
     _activate(dialog)
     assert "BASIS def2-SVP\n   ECP def2-ecp\n" in dialog.preview_edit.toPlainText()
+
+
+def test_save_suggests_the_name_of_the_open_file(context, monkeypatch):
+    suggested = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda parent, title, name, *args: (suggested.append(name), ("", ""))[1],
+    )
+    dialog = context.dialog()
+    dialog.save_input()
+    context.current_file = "C:/work/ethanol.v2.pmeprj"
+    context.open()
+    dialog.save_input()
+    assert suggested == ["qchem_job.in", "ethanol.v2.in"]
+
+
+def test_frozen_core_box_offers_an_all_electron_run(context):
+    dialog = context.dialog()
+    dialog.method_combo.setCurrentText("MP2")
+    written = []
+    for index in range(dialog.frozen_core_combo.count()):
+        dialog.frozen_core_combo.setCurrentIndex(index)
+        written.append(
+            [
+                line.split()[1]
+                for line in dialog.preview_edit.toPlainText().splitlines()
+                if "N_FROZEN_CORE" in line
+            ]
+        )
+    assert written == [[], ["fc"], ["0"], ["1"]]
+
+
+def test_state_boxes_follow_the_multiplicity(context):
+    dialog = context.dialog()
+    dialog.method_combo.setCurrentText("EOM-CCSD")
+    dialog.ee_singlets_spin.setValue(3)
+    assert "EE_SINGLETS 3" in dialog.preview_edit.toPlainText()
+    dialog.multiplicity_spin.setValue(3)
+    assert not dialog.ee_singlets_spin.isEnabled()
+    dialog.ee_states_spin.setValue(2)
+    text = dialog.preview_edit.toPlainText()
+    assert "EE_STATES 2" in text and "EE_SINGLETS" not in text
+
+
+def test_transition_state_note_is_shown(context):
+    dialog = context.dialog()
+    assert dialog.job_note.isHidden()
+    dialog.jobtype_combo.setCurrentText("TS")
+    assert not dialog.job_note.isHidden()

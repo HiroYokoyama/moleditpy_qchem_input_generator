@@ -39,8 +39,9 @@ Full research notes: `~/workspace/qchem-turbomole-generators/design/qchem_manual
 | `SCF_CONVERGENCE` | integer (defaults 5 SP / 7 opt+freq); emitted only when set | Same |
 | `THRESH` | integer, integral/screening cutoff 10^−n; emitted only when set | Same; used throughout the manual's examples (guidance: THRESH ≥ SCF_CONVERGENCE + 3) |
 | `AUX_BASIS` | `rimp2-cc-pvdz`, `rimp2-cc-pvtz`, `rimp2-aug-cc-pvdz`, `rimp2-aug-cc-pvtz` (auto-paired with the orbital basis) | §6.6.5, Q-Chem 6.2 |
-| `N_FROZEN_CORE` | `fc` (freeze all core) or an integer count | §6.6.4, Q-Chem 5.3; Examples 6.7/6.10 (also CCSD(T) examples §6.9.5) |
-| `EE_SINGLETS` / `EE_TRIPLETS` | integer state counts for EOM-CCSD / ADC(2) | §7.8.15, Q-Chem 5.2 (EOM-CCSD); §7.11.9, Q-Chem 5.3 (ADC(2)) |
+| `N_FROZEN_CORE` | `fc` (freeze all core), `0` (all electrons) or an integer count; nothing with "Q-Chem default", which freezes the core since Q-Chem 5.0 | §6.6.4, Q-Chem 5.3; §6.2, Q-Chem 5.2 (default); Examples 6.7/6.10 (also CCSD(T) examples §6.9.5) |
+| `EE_SINGLETS` / `EE_TRIPLETS` | integer state counts for EOM-CCSD / ADC(2) | §7.8.15, Q-Chem 5.2 (EOM-CCSD); §7.11.9, Q-Chem 5.3 (ADC(2)). "Valid only for closed-shell references" (§7.10.17, Q-Chem 6.0) |
+| `EE_STATES` | integer state count for EOM-CCSD / ADC(2) with multiplicity > 1 | §7.10.17, Q-Chem 6.0; §7.11.12, Q-Chem 6.3 (ADC) |
 | `ECP` | `fit-LANL2DZ`, `LANL2DZ`, `HWMB`, `SBKJC`, `CRENBS`, `CRENBL`, `SRLC`, `SRSC`, `LACVP`, `def2-ecp`, `GEN` | §8.3.1–8.3.3, Q-Chem 5.0; §8.10.5, Q-Chem 6.2 (`def2-ecp` example with `BASIS def2-sv(p)`). §8.12, Q-Chem 5.3 (Example 8.6) pairs `ECP fit-lanl2dz` with `BASIS lanl2dz`; the 5.0 manual writes `ECP lanl2dz` |
 | `ECP` with `auto` (default) | Q-Chem's default is **no** ECP, also for a def2 basis, so `auto` writes the line: `def2-ecp` for def2 bases with any element Rb-Rn, `fit-LANL2DZ` for LANL2DZ with any element from Na on (H-Ne are all-electron there), nothing otherwise. `none` is refused in those cases | §8.3, Q-Chem 5.1 (def2-ECP "needs to be used with Karlsruhe basis sets for elements Rb-Rn"); ECP guide, Q-Chem 5.1 (fit-LANL2DZ table); Examples 8.6/8.7, Q-Chem 5.3 (`ECP` and `BASIS` both set) |
 | `SOLVENT_METHOD` | `pcm`, `smd` | §11.2, Q-Chem 5.3 — https://manual.q-chem.com/5.3/topic_solvation.html |
@@ -57,8 +58,8 @@ Notes:
 - Functionals are always emitted via `METHOD`, never the legacy
   `EXCHANGE` variable: asterisk-marked functionals in §5.3.5 (6.2)
   cannot be used with `EXCHANGE`.
-- `wB97X-D`, `wB97X-D3`, `B97-D` and `B97-D3(0)` already contain a
-  dispersion correction; the generator refuses to combine them with
+- `wB97X-D`, `wB97X-D3`, `B97-D` and `B97-D3(0)`, and with VV10
+  `wB97X-V` and `B97M-V`, already contain a dispersion correction; the generator refuses to combine them with
   `DFT_D`.
 - There is **no** `JOBTYPE` value for TDDFT and no `TDDFT` $rem
   variable; TDDFT is requested purely with the `CIS_*` variables.
@@ -68,7 +69,8 @@ Notes:
   `aux_basis="auto"` with any other orbital basis is an error;
   `aux_basis="none"` emits no `AUX_BASIS`.
 - EOM-CCSD / ADC(2) require at least one of `EE_SINGLETS` /
-  `EE_TRIPLETS` > 0 (the manual's examples always set them).
+  `EE_TRIPLETS` > 0 for a closed shell and `EE_STATES` > 0 for an open
+  one (the manual's examples always set them).
 
 ### METHOD values (functionals, §5.3.5 Q-Chem 6.2)
 
@@ -216,7 +218,8 @@ Deliberately kept differences:
 - **Combined OPT+FREQ job** — no `JOBTYPE = OPTFREQ`-like value exists
   in the manual; FREQ is its own job type. Multi-job inputs with the
   `@@@` separator were not verified in this pass, so they are not
-  generated.
+  generated. For a `TS` job the dialog therefore says that a FREQ job
+  should come first (`GEOM_OPT_HESSIAN READ`).
 - **Plain `LC-wPBE`** — not in the §5.3.5 list (only `LC-wPBE08`,
   `LRC-wPBE`, `LRC-wPBEh`); excluded. (`LRC-wPBEh` verified but not
   famous-scope; not shipped.)
@@ -225,8 +228,9 @@ Deliberately kept differences:
   `6-31+G(d,p)`, `6-311++G(d,p)`, and Jensen `pc-1`/`pc-2` (Table 8.8
   did not render as text, and the manual prefers `pcseg-n` anyway).
   Excluded rather than guessed.
-- **`$solvent` keywords beyond `Dielectric`** (e.g.
-  `OpticalDielectric`) — not verified; excluded.
+- **`$solvent` keywords beyond `Dielectric` and `OpticalDielectric`**
+  — excluded. `OpticalDielectric` (§7.3.6, Q-Chem 6.3, Examples 7.9 and
+  7.10) is written when TDDFT roots are requested in PCM.
 - **SMD solvents beyond the captured Table 11.7 names** — the rest of
   the table was not captured verbatim; excluded.
 - **PCM `Theory` values other than `CPCM` / `IEFPCM`** (`SSVPE`

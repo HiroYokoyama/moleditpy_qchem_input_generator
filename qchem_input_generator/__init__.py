@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Q-Chem Input Generator plugin."""
 
 PLUGIN_NAME = "Q-Chem Input Generator"
-PLUGIN_VERSION = "0.1.2"
+PLUGIN_VERSION = "0.1.3"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Generates input files for Q-Chem quantum chemistry calculations."
@@ -16,6 +16,15 @@ PLUGIN_LICENSE = "LGPL-3.0-or-later"
 WINDOW_ID = "qchem_input_generator"
 
 _context = None  # Stored from initialize() so run() can use the registry API
+
+
+def _current_file(mw):
+    """Return the path of the open file, or None."""
+    for owner, name in ((_context, "get_current_file"), (mw, "get_current_file_path")):
+        getter = getattr(owner, name, None)
+        if callable(getter):
+            return getter()
+    return None
 
 
 def _open_dialog(mw):
@@ -37,7 +46,7 @@ def _open_dialog(mw):
             mol = getattr(mw, "current_mol", None)
         return mol
 
-    filename = getattr(mw, "current_file_path", None)
+    filename = _current_file(mw)
 
     if _context is not None:
         existing = _context.get_window(WINDOW_ID)
@@ -46,8 +55,7 @@ def _open_dialog(mw):
                 # Closing only hides the window. Its settings are kept, but
                 # it must not come back with the molecule it was closed with.
                 reopened = not existing.isVisible()
-                if reopened:
-                    existing.filename = filename
+                existing.filename = filename
                 # An open window may be active already, so raising it is no
                 # event that would make it look at the molecule.
                 existing.follow_molecule(reopened=reopened)
