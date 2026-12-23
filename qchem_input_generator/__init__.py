@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Q-Chem Input Generator plugin."""
 
 PLUGIN_NAME = "Q-Chem Input Generator"
-PLUGIN_VERSION = "0.1.1"
+PLUGIN_VERSION = "0.1.2"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Generates input files for Q-Chem quantum chemistry calculations."
@@ -19,12 +19,35 @@ _context = None  # Stored from initialize() so run() can use the registry API
 
 
 def _open_dialog(mw):
-    """Open the dialog (modeless, reusing an already-open window)."""
+    """Open the dialog (modeless, reusing the window of this session)."""
     if _context is not None:
         mw = _context.get_main_window()
+
+    # The sibling generators read the molecule as the host's RDKit mol:
+    # context.current_molecule when the plugin API is present, else the
+    # main window's current_mol.
+    def get_molecule():
+        mol = None
+        if _context is not None:
+            try:
+                mol = _context.current_molecule
+            except Exception:  # host API guard
+                mol = None
+        if mol is None:
+            mol = getattr(mw, "current_mol", None)
+        return mol
+
+    filename = getattr(mw, "current_file_path", None)
+
+    if _context is not None:
         existing = _context.get_window(WINDOW_ID)
         if existing is not None:
             try:
+                # Closing only hides the window. Its settings are kept, but
+                # it must not come back with the molecule it was closed with.
+                if not existing.isVisible():
+                    existing.filename = filename
+                    existing.follow_molecule(reopened=True)
                 existing.show()
                 existing.raise_()
                 existing.activateWindow()
@@ -32,22 +55,11 @@ def _open_dialog(mw):
             except (RuntimeError, AttributeError):
                 pass
 
-    # The sibling generators read the molecule as the host's RDKit mol:
-    # context.current_molecule when the plugin API is present, else the
-    # main window's current_mol.
-    mol = None
-    if _context is not None:
-        try:
-            mol = _context.current_molecule
-        except Exception:  # host API guard
-            mol = None
-    if mol is None:
-        mol = getattr(mw, "current_mol", None)
-    filename = getattr(mw, "current_file_path", None)
-
     from .dialog import QChemInputDialog
 
-    win = QChemInputDialog(mw, mol=mol, filename=filename)
+    win = QChemInputDialog(
+        mw, mol=get_molecule(), filename=filename, get_molecule=get_molecule
+    )
     if _context is not None:
         _context.register_window(WINDOW_ID, win)
     win.show()

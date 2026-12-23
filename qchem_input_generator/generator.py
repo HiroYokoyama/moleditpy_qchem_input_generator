@@ -135,8 +135,11 @@ DISPERSIONS = {
 
 #: ECP values for the $rem ECP variable (manual sections 8.3.1-8.3.3).
 #: "GEN" emits ECP GEN and requires a user-supplied $ecp block
-#: (``ecp_text``) together with BASIS GEN.
+#: (``ecp_text``) together with BASIS GEN. "auto" emits the ECP that
+#: belongs to the basis set, and only when an element needs it (see
+#: :func:`matching_ecp`): Q-Chem's own default is no ECP at all.
 ECPS = (
+    "auto",
     "none",
     "LANL2DZ",
     "HWMB",
@@ -203,6 +206,37 @@ POP_MULLIKEN_CHOICES = {
 
 _ELEMENT_RE = re.compile(r"^[A-Za-z]{1,2}$")
 
+_ELEMENTS = (
+    "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co "
+    "Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb "
+    "Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re "
+    "Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu"
+).split()
+
+#: Elements whose def2 / LANL2DZ basis holds valence electrons only
+#: (manual 5.1 section 8.3 and the ECP guide): def2 from Rb to Rn,
+#: LANL2DZ from Na on (H-Ne are all-electron there). The few elements in
+#: these ranges that some Q-Chem versions have no ECP for (lanthanides)
+#: are kept in: without an ECP their result would be wrong, with one
+#: Q-Chem has to find it.
+_DEF2_ECP_ELEMENTS = frozenset(_ELEMENTS[_ELEMENTS.index("Rb"):_ELEMENTS.index("Rn") + 1])
+_LANL2DZ_ECP_ELEMENTS = frozenset(_ELEMENTS[_ELEMENTS.index("Na"):])
+
+
+def matching_ecp(basis, symbols):
+    """Return (ECP value, elements that need it) for a basis label.
+
+    ``("none", [])`` when no atom of *symbols* needs an ECP with *basis*.
+    """
+    if basis.startswith("def2-"):
+        ecp, covered = "def2-ecp", _DEF2_ECP_ELEMENTS
+    elif basis == "LANL2DZ":
+        ecp, covered = "LANL2DZ", _LANL2DZ_ECP_ELEMENTS
+    else:
+        return "none", []
+    needed = sorted({str(symbol).capitalize() for symbol in symbols} & covered)
+    return (ecp, needed) if needed else ("none", [])
+
 
 def smd_solvent_keyword(label):
     """Return the $smx solvent keyword for a Table 11.7 name.
@@ -248,7 +282,7 @@ class QChemSettings:
     frozen_core_count: int = 0  # N_FROZEN_CORE <n> when > 0 (and not fc)
     ee_singlets: int = 0  # EE_SINGLETS for EOM-CCSD / ADC(2)
     ee_triplets: int = 0  # EE_TRIPLETS for EOM-CCSD / ADC(2)
-    ecp: str = "none"
+    ecp: str = "auto"  # "auto" = the ECP of the basis, where an element needs it
     ecp_text: str = ""  # $ecp block contents, required when ecp == "GEN"
     basis_text: str = ""  # $basis block contents, required when basis == "GEN"
     pop_mulliken: str = "default"  # key of POP_MULLIKEN_CHOICES
@@ -358,6 +392,17 @@ def _validate(settings, atoms):
         symbol = atom[0]
         if not _ELEMENT_RE.match(str(symbol)):
             raise ValueError(f"invalid element symbol: {symbol!r}")
+    if settings.ecp == "none" and not _has_extra_ecp(settings):
+        ecp, needed = matching_ecp(settings.basis, [atom[0] for atom in atoms])
+        if needed:
+            raise ValueError(
+                f"{settings.basis} needs an ECP for {', '.join(needed)}: "
+                f"set ECP to auto or {ecp}"
+            )
+
+
+def _has_extra_ecp(settings):
+    return any(str(key).upper() == "ECP" for key in settings.extra_rem)
 
 
 def _format_bool(value):
@@ -386,8 +431,13 @@ def generate_input(settings, atoms):
     ]
     if settings.method == "RIMP2" and settings.aux_basis == "auto":
         rem.append(("AUX_BASIS", RIMP2_AUX_BASES[settings.basis]))
-    if settings.ecp != "none":
-        rem.append(("ECP", settings.ecp))
+    ecp = settings.ecp
+    if ecp == "auto":
+        ecp = "none"
+        if not _has_extra_ecp(settings):
+            ecp, _ = matching_ecp(settings.basis, [atom[0] for atom in atoms])
+    if ecp != "none":
+        rem.append(("ECP", ecp))
     if settings.frozen_core_fc:
         rem.append(("N_FROZEN_CORE", "fc"))
     elif settings.frozen_core_count > 0:

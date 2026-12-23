@@ -24,7 +24,9 @@ with a live preview of the complete input before you save.
   LANL2DZ, Jensen pcseg-1/pcseg-2/pcSseg-2, and user-defined `GEN`
   (with a `$basis` block)
 - **ECPs** — LANL2DZ, HWMB, SBKJC, CRENBS, CRENBL, SRLC, SRSC, LACVP,
-  def2-ecp, and user-defined `GEN` (with an `$ecp` block)
+  def2-ecp, and user-defined `GEN` (with an `$ecp` block). The default
+  `auto` writes the matching ECP when a def2 basis (Rb to Rn) or LANL2DZ
+  (Na and heavier) needs one
 - **SCF controls** — `MAX_SCF_CYCLES`, `SCF_CONVERGENCE`, `THRESH`
 - **Charge / multiplicity** read from the molecule (radical-aware, so
   triplet O₂ is not written as a singlet); unrestricted SCF for open
