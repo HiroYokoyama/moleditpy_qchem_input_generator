@@ -41,7 +41,8 @@ Full research notes: `~/workspace/qchem-turbomole-generators/design/qchem_manual
 | `AUX_BASIS` | `rimp2-cc-pvdz`, `rimp2-cc-pvtz`, `rimp2-aug-cc-pvdz`, `rimp2-aug-cc-pvtz` (auto-paired with the orbital basis) | §6.6.5, Q-Chem 6.2 |
 | `N_FROZEN_CORE` | `fc` (freeze all core) or an integer count | §6.6.4, Q-Chem 5.3; Examples 6.7/6.10 (also CCSD(T) examples §6.9.5) |
 | `EE_SINGLETS` / `EE_TRIPLETS` | integer state counts for EOM-CCSD / ADC(2) | §7.8.15, Q-Chem 5.2 (EOM-CCSD); §7.11.9, Q-Chem 5.3 (ADC(2)) |
-| `ECP` | `LANL2DZ`, `HWMB`, `SBKJC`, `CRENBS`, `CRENBL`, `SRLC`, `SRSC`, `LACVP`, `def2-ecp`, `GEN` | §8.3.1–8.3.3, Q-Chem 5.0; §8.10.5, Q-Chem 6.2 (`def2-ecp` example with `BASIS def2-sv(p)`) |
+| `ECP` | `fit-LANL2DZ`, `LANL2DZ`, `HWMB`, `SBKJC`, `CRENBS`, `CRENBL`, `SRLC`, `SRSC`, `LACVP`, `def2-ecp`, `GEN` | §8.3.1–8.3.3, Q-Chem 5.0; §8.10.5, Q-Chem 6.2 (`def2-ecp` example with `BASIS def2-sv(p)`). §8.12, Q-Chem 5.3 (Example 8.6) pairs `ECP fit-lanl2dz` with `BASIS lanl2dz`; the 5.0 manual writes `ECP lanl2dz` |
+| `ECP` with `auto` (default) | Q-Chem's default is **no** ECP, also for a def2 basis, so `auto` writes the line: `def2-ecp` for def2 bases with any element Rb-Rn, `fit-LANL2DZ` for LANL2DZ with any element from Na on (H-Ne are all-electron there), nothing otherwise. `none` is refused in those cases | §8.3, Q-Chem 5.1 (def2-ECP "needs to be used with Karlsruhe basis sets for elements Rb-Rn"); ECP guide, Q-Chem 5.1 (fit-LANL2DZ table); Examples 8.6/8.7, Q-Chem 5.3 (`ECP` and `BASIS` both set) |
 | `SOLVENT_METHOD` | `pcm`, `smd` | §11.2, Q-Chem 5.3 — https://manual.q-chem.com/5.3/topic_solvation.html |
 | `CIS_N_ROOTS` | integer > 0 turns on CIS/TDDFT | §7.2.7, Q-Chem 5.3 — https://manual.q-chem.com/5.3/sec_CIS-jobcontrol.html |
 | `CIS_SINGLETS` / `CIS_TRIPLETS` | LOGICAL, default TRUE | Same |
@@ -156,7 +157,10 @@ Aligned:
   `run` → `_open_dialog(mw)` shape).
 - **Window management** — modeless dialog registered under a
   `WINDOW_ID` via `context.register_window`, reusing/raising an
-  existing window (as before, and as CP2K does).
+  existing window. Closing only hides it, so it takes over the current
+  molecule when it is opened again. While open it re-reads the molecule
+  when it becomes active and before saving, keeping a charge,
+  multiplicity or atom list that the user typed, with a note.
 - **Molecule source** — the dialog now receives the host's **RDKit
   mol** (`context.current_molecule`, falling back to
   `mw.current_mol`) and reads symbols/conformer from it, exactly like

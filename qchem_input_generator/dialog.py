@@ -10,7 +10,7 @@ default file name derives from the currently open file.
 import logging
 import os
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -120,6 +120,11 @@ def charge_mult_from_mol(mol):
         return None
 
 
+def molecule_state(mol):
+    """What the input takes from a molecule, to notice that it changed."""
+    return atoms_from_mol(mol), charge_mult_from_mol(mol)
+
+
 def _spin(minimum, maximum, value=0, special=None):
     spin = QSpinBox()
     spin.setRange(minimum, maximum)
@@ -132,14 +137,18 @@ def _spin(minimum, maximum, value=0, special=None):
 class QChemInputDialog(QDialog):
     """Dialog that builds a Q-Chem input file from the current settings."""
 
-    def __init__(self, parent=None, mol=None, filename=None):
+    def __init__(self, parent=None, mol=None, filename=None, get_molecule=None):
         super().__init__(parent)
         self.setWindowTitle(PLUGIN_NAME)
         self.resize(600, 700)
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMinMaxButtonsHint)
         self.setSizeGripEnabled(True)
-        self.mol = mol
         self.filename = filename
+        self._get_molecule = get_molecule
+        self._loading = False
+        self._charge_mult_typed = False
+        self._unrestricted_typed = False
+        self._charge_mult_note = ""
         self._generation_error = None
 
         layout = QVBoxLayout(self)
@@ -153,10 +162,12 @@ class QChemInputDialog(QDialog):
         atoms_layout = QVBoxLayout(atoms_group)
         self.atoms_edit = QPlainTextEdit()
         self.atoms_edit.setFont(QFont("Courier New", 9))
-        atoms = atoms_from_mol(mol)
-        if atoms:
-            self.atoms_edit.setPlainText(atoms_to_text(atoms))
         atoms_layout.addWidget(self.atoms_edit)
+        self.molecule_note = QLabel("")
+        self.molecule_note.setWordWrap(True)
+        self.molecule_note.setStyleSheet("color: #b35900;")
+        self.molecule_note.hide()
+        atoms_layout.addWidget(self.molecule_note)
         layout.addWidget(atoms_group)
 
         preview_group = QGroupBox("Preview")
@@ -178,16 +189,8 @@ class QChemInputDialog(QDialog):
         btn_layout.addWidget(close_box)
         layout.addLayout(btn_layout)
 
-        derived = charge_mult_from_mol(mol)
-        if derived is not None:
-            charge, multiplicity = derived
-            self.charge_spin.setValue(charge)
-            self.multiplicity_spin.setValue(multiplicity)
-            if multiplicity > 1:
-                self.unrestricted_check.setChecked(True)
-
         self._connect_live_preview()
-        self.update_preview()
+        self._load_molecule(mol)
 
     # -- tabs ---------------------------------------------------------
 
@@ -327,6 +330,96 @@ class QChemInputDialog(QDialog):
         layout.addStretch()
         return tab
 
+    # -- molecule -------------------------------------------------------
+
+    def _load_molecule(self, mol, keep_typed=False):
+        """Fill in atoms, charge and multiplicity from *mol*.
+
+        With *keep_typed*, a charge, multiplicity or Unrestricted box that
+        the user has set stays as it is.
+        """
+        self.mol = mol
+        self._loaded_state = molecule_state(mol)
+        atoms, derived = self._loaded_state
+        if not keep_typed:
+            self._charge_mult_typed = False
+            self._unrestricted_typed = False
+        self._loading = True
+        try:
+            self.atoms_edit.setPlainText(atoms_to_text(atoms))
+            if not self._charge_mult_typed:
+                charge, multiplicity = derived if derived is not None else (0, 1)
+                self.charge_spin.setValue(charge)
+                self.multiplicity_spin.setValue(multiplicity)
+                if not self._unrestricted_typed:
+                    self.unrestricted_check.setChecked(multiplicity > 1)
+        finally:
+            self._loading = False
+        self._loaded_atoms_text = self.atoms_edit.toPlainText()
+        self._charge_mult_note = (
+            "The molecule has changed. Charge and multiplicity are still the "
+            "ones you typed: check them."
+            if self._charge_mult_typed
+            else ""
+        )
+        self._show_note(self._charge_mult_note)
+        self.update_preview()
+
+    def follow_molecule(self, reopened=False):
+        """Take over the host's molecule if it is not the one shown any more.
+
+        Nothing tells the dialog about an edit in the main window, so this
+        runs when the window becomes active and before saving. *reopened*:
+        the window had been closed, so a new molecule starts from its own
+        charge and multiplicity.
+        """
+        if self._get_molecule is None:
+            return
+        mol = self._get_molecule()
+        state = molecule_state(mol)
+        if state == self._loaded_state:
+            self._show_note(self._charge_mult_note)
+        elif reopened:
+            self._load_molecule(mol)
+        elif not state[0]:
+            self._show_note(
+                "MoleditPy has no 3D molecule now. The atoms above are the earlier ones."
+            )
+        elif self.atoms_edit.toPlainText() != self._loaded_atoms_text:
+            self._show_note(
+                "The molecule in MoleditPy has changed, but this atom list was "
+                "edited by hand and is kept. Close and open this window again "
+                "to load the new molecule."
+            )
+        else:
+            self._load_molecule(mol, keep_typed=True)
+
+    def _show_note(self, text):
+        self.molecule_note.setText(text)
+        self.molecule_note.setVisible(bool(text))
+
+    def _on_charge_mult_changed(self):
+        if not self._loading:
+            self._charge_mult_typed = True
+            if self._charge_mult_note:
+                self._charge_mult_note = ""
+                self._show_note("")
+
+    def _on_unrestricted_changed(self):
+        if not self._loading:
+            self._unrestricted_typed = True
+
+    def event(self, event):
+        """Coming back from the main window: show the molecule as it is now."""
+        handled = super().event(event)
+        if (
+            event.type() == QEvent.Type.WindowActivate
+            and hasattr(self, "_loaded_state")
+            and self.isVisible()
+        ):
+            self.follow_molecule()
+        return handled
+
     # -- wiring ---------------------------------------------------------
 
     def _connect_live_preview(self):
@@ -364,6 +457,9 @@ class QChemInputDialog(QDialog):
             self.molden_check,
         ):
             check.toggled.connect(self.update_preview)
+        self.charge_spin.valueChanged.connect(self._on_charge_mult_changed)
+        self.multiplicity_spin.valueChanged.connect(self._on_charge_mult_changed)
+        self.unrestricted_check.toggled.connect(self._on_unrestricted_changed)
         self.atoms_edit.textChanged.connect(self.update_preview)
         self.basis_text_edit.textChanged.connect(self.update_preview)
         self.ecp_text_edit.textChanged.connect(self.update_preview)
@@ -412,6 +508,7 @@ class QChemInputDialog(QDialog):
             self.preview_edit.setPlainText(f"Cannot generate input:\n{exc}")
 
     def save_input(self):
+        self.follow_molecule()
         if self._generation_error:
             QMessageBox.warning(self, PLUGIN_NAME, self._generation_error)
             return

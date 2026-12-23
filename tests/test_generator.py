@@ -301,6 +301,52 @@ def test_ecp_builtin():
     assert "   ECP def2-ecp\n" in text
 
 
+HI = [("H", 0.0, 0.0, 0.0), ("I", 0.0, 0.0, 1.609)]
+HCL = [("H", 0.0, 0.0, 0.0), ("Cl", 0.0, 0.0, 1.275)]
+
+
+@pytest.mark.parametrize(
+    "basis,atoms,ecp",
+    [
+        ("def2-SVP", HI, "def2-ecp"),
+        ("def2-TZVP", [("pd", 0.0, 0.0, 0.0)], "def2-ecp"),
+        ("def2-SVP", [("Rb", 0.0, 0.0, 0.0)], "def2-ecp"),
+        ("def2-SVP", [("Rn", 0.0, 0.0, 0.0)], "def2-ecp"),
+        ("def2-SVP", [("Kr", 0.0, 0.0, 0.0)], None),
+        ("def2-SVP", HCL, None),
+        ("LANL2DZ", HI, "fit-LANL2DZ"),
+        ("LANL2DZ", HCL, "fit-LANL2DZ"),
+        ("LANL2DZ", [("Na", 0.0, 0.0, 0.0)], "fit-LANL2DZ"),
+        ("LANL2DZ", WATER, None),
+        ("cc-pVDZ", HCL, None),
+        ("STO-3G", HI, None),
+    ],
+)
+def test_ecp_follows_the_basis(basis, atoms, ecp):
+    text = generate_input(QChemSettings(basis=basis), atoms)
+    lines = [line for line in text.splitlines() if line.split()[:1] == ["ECP"]]
+    assert lines == ([f"   ECP {ecp}"] if ecp else [])
+
+
+def test_ecp_none_refused_where_the_basis_needs_one():
+    with pytest.raises(ValueError, match="needs an ECP for I: set ECP to auto or def2-ecp"):
+        generate_input(QChemSettings(ecp="none"), HI)
+    assert "ECP" not in generate_input(QChemSettings(ecp="none"), WATER)
+
+
+def test_chosen_ecp_is_not_replaced():
+    # Q-Chem 5.0 and older know the LANL2DZ ECP only without "fit-".
+    text = generate_input(QChemSettings(basis="LANL2DZ", ecp="LANL2DZ"), HI)
+    assert "   ECP LANL2DZ\n" in text and "fit-" not in text
+    text = generate_input(QChemSettings(basis="def2-SVP", ecp="SRSC"), HI)
+    assert "   ECP SRSC\n" in text and "def2-ecp" not in text
+    for ecp in ("auto", "none"):
+        text = generate_input(
+            QChemSettings(ecp=ecp, extra_rem={"ecp": "def2-ecp"}), HI
+        )
+        assert text.count("ECP ") == 1
+
+
 def test_ecp_gen_blocks_golden():
     settings = QChemSettings(
         basis="GEN",
