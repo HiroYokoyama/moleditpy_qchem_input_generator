@@ -46,6 +46,7 @@ from .generator import (
     SMD_SOLVENTS,
     QChemSettings,
     generate_input,
+    is_ghost_label,
     job_notes,
 )
 
@@ -81,6 +82,15 @@ def atoms_to_text(atoms):
     return "\n".join(f"{s} {x:.6f} {y:.6f} {z:.6f}" for s, x, y, z in atoms)
 
 
+def atom_symbol(atom):
+    """Element of an RDKit atom, or its label when it is a ghost atom."""
+    if atom.HasProp("custom_symbol"):
+        label = atom.GetProp("custom_symbol").strip()
+        if is_ghost_label(label):
+            return label
+    return atom.GetSymbol()
+
+
 def atoms_from_mol(mol):
     """Extract (symbol, x, y, z) tuples from an RDKit molecule.
 
@@ -96,7 +106,7 @@ def atoms_from_mol(mol):
         atoms = []
         for i in range(mol.GetNumAtoms()):
             pos = conformer.GetAtomPosition(i)
-            atoms.append((mol.GetAtomWithIdx(i).GetSymbol(), pos.x, pos.y, pos.z))
+            atoms.append((atom_symbol(mol.GetAtomWithIdx(i)), pos.x, pos.y, pos.z))
         return atoms
     except Exception:
         logger.debug("Could not read atoms from RDKit molecule", exc_info=True)
@@ -118,6 +128,8 @@ def charge_mult_from_mol(mol):
         total_electrons = 0
         unpaired = 0
         for atom in mol.GetAtoms():
+            if is_ghost_label(atom_symbol(atom)):
+                continue  # neither nucleus nor electrons
             total_electrons += atom.GetAtomicNum()
             unpaired += atom.GetNumRadicalElectrons()
         total_electrons -= charge

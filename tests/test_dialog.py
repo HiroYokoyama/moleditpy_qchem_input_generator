@@ -63,3 +63,22 @@ def test_charge_mult_from_mol_triplet_oxygen():
 def test_charge_mult_from_mol_charged():
     mol = Chem.MolFromSmiles("[NH4+]")
     assert charge_mult_from_mol(mol) == (1, 1)
+
+
+def test_ghost_atom_is_refused_and_not_counted():
+    from qchem_input_generator.generator import QChemSettings, generate_input
+
+    mol = _embedded("O")
+    mol.GetAtomWithIdx(1).SetProp("custom_symbol", "H:")
+    atoms = atoms_from_mol(mol)
+    assert [a[0] for a in atoms] == ["O", "H:", "H"]
+    # O and one H have 9 electrons.
+    assert charge_mult_from_mol(mol) == (0, 2)
+    with pytest.raises(ValueError, match="ghost atom"):
+        generate_input(QChemSettings(), atoms)
+
+
+def test_other_custom_symbols_keep_the_element():
+    mol = _embedded("O")
+    mol.GetAtomWithIdx(1).SetProp("custom_symbol", "H1")
+    assert [a[0] for a in atoms_from_mol(mol)] == ["O", "H", "H"]
